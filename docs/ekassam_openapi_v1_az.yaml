@@ -1,0 +1,2596 @@
+openapi: 3.0.3
+info:
+  title: eKassam API Documentation — v1
+  description: |
+    ## 🔐 Avtorizasiya
+
+    **Hər sorğunun header hissəsində aşağıdakı sahələr olmalıdır:**
+
+    - **`X-Auth-Timestamp`** – Cari tarix. Format: `yyyyMMddHHmmss`
+      _Nümunə:_ `20260813102241`
+
+    - **`X-Auth-Nonce`** – Təsadüfi mətn. Hər sorğuda dəyişməlidir. Minimum uzunluq: **8 simvol**
+      _Nümunə:_ `a7Kd91Zq`
+
+    - **`key`** – Mətn olaraq həm terminalda, həm də proqram təminatında eyni yazılmalıdır.
+      **Bu sadəcə imza hesablanması üçün istifadə edilir. Sorğunun özündə göndərilmir!**
+      _Nümunə:_ `key_for_test`
+
+    - **`X-Auth-Signature`** – Aşağıdakı qayda ilə SHA-256 ilə hesablanmalıdır.
+      **v1-də login sorğusu yoxdur və heç bir `access_token` istifadə edilmir. Bütün sorğularda imza aşağıdakı üsulla yaradılır!**
+
+      `X-Auth-Signature = SHA256(SHA256(X-Auth-Timestamp) + ":" + X-Auth-Nonce + ":" + key)`
+
+    ### 🧪 Nümunə:
+    ```
+    X-Auth-Nonce     = a7Kd91Zq
+    key              = key_for_test
+    X-Auth-Timestamp = 20260813102241
+    ```
+
+    **1. Addım**:
+    `SHA-256(20260813102241)` =
+    `85b8871b1656cc94682eb38075c9d26789201cc1020494ce861f1fccecf62527`
+
+    **2. Addım**:
+    `SHA-256(85b8871b1656cc94682eb38075c9d26789201cc1020494ce861f1fccecf62527:a7Kd91Zq:key_for_test)` =
+    `de83e68d3d8764a26a7dff44802d6b9676b2c0bd6e730c599d715b224f381898`
+
+    ✅ **Nəticə İmza:**
+    `de83e68d3d8764a26a7dff44802d6b9676b2c0bd6e730c599d715b224f381898`
+
+    🕒 **İmzanın Yaşam Müddəti:** 50 saniyə.
+    Hər yeni sorğu üçün təzə imza hazırlanmalıdır.
+
+    ❗ Əgər imzanın vaxtı keçibsə, aşağıdakı xəta qayıdacaq:
+    ```json
+    { "ok": false, "code": "AUTH_TIMESTAMP_EXPIRED", "version": "v1" }
+    ```
+      Kompüter və terminal arasındakı tarix/saat fərqi **50 saniyədən** çox ola bilməz.
+      → **Xahiş olunur, kompüterin tarix və saatını terminala uyğunlaşdırın.**
+
+    - 🔗 **İmza yaradıb yoxlamaq üçün alət:**
+      [https://emn178.github.io/online-tools/sha256.html](https://emn178.github.io/online-tools/sha256.html)
+
+    - 📱 **Terminalda API modulu üzərindən sorğuların düzgün icra olunması üçün "Operations" ekranı aktiv və cihazın ekranı açıq olmalıdır.**
+
+    - 🌐 **Terminallara Statik IP təyin olunması:**
+      - **WizarPos:** [LİNK »](https://drive.google.com/file/d/1Jo5Fb-uQ-bkfREuBrVEONZ83GmeiW2Vw/view?usp=drive_link)
+      - **Sunmi P2 SE:** [LİNK »](https://drive.google.com/file/d/1bwglEXqyAkBuapAiT6WCeNkzQFW2kotQ/view?usp=sharing)
+
+    - 🔐 **Terminallarda Key-in Daxil Edilməsi:**
+      - **WizarPos, Sunmi P2 SE** [LİNK »](https://drive.google.com/file/d/1uUaFZDaH3lNBOH9zyBqROAYHwD_zdPmn/view?usp=sharing)
+
+    - 🚀 **Postman Collection (Test üçün):**
+      [LİNK »](https://drive.google.com/file/d/1RiOZ8RhonArVk5kFRuHOs6AbSkKPG10D/view?usp=sharing)
+
+    - 🛠️ **API rejiminin diagnostikası:** [LİNK »](https://drive.google.com/file/d/1Amthu391BLP9RkqzQpb82vJ8eAv5W0Ui/view?usp=sharing)
+
+
+  version: 1.0.0
+
+servers:
+  - url: http://94.20.99.23:19876/api/v1
+    description: "Canlı Test Mühiti"
+  - url: http://{IP_ADDRESS_OF_TERMINAL}:9876/api/v1
+    description: "Əsas server. Əməliyyatlar üçün terminalın Local IP ünvanı və portu."
+    variables:
+      IP_ADDRESS_OF_TERMINAL:
+        default: "192.168.1.42"
+
+tags:
+  - name: Utility
+    description: Versiyasız köməkçi ünvanlar
+  - name: Device
+    description: Cihaz məlumatları
+  - name: Shift
+    description: Növbə və hesabatlar
+  - name: Sales
+    description: Satış — adi, avansla və nisyə
+  - name: Prepayments
+    description: Avans (beh)
+  - name: Credit
+    description: Nisyə ödənişi
+  - name: Voids
+    description: Ləğv
+  - name: Refunds
+    description: Geri qaytarma
+  - name: Corrections
+    description: Korreksiya
+  - name: Cash
+    description: Kassa mədaxil/məxaric
+  - name: Documents
+    description: Sənəd sorğuları
+  - name: Operations
+    description: |
+      İdempotentlik — göndərilmiş sorğunun nəticəsinin müəyyən edilməsi.
+
+paths:
+
+  /health:
+    servers:
+      - url: "http://{terminalIp}:{port}/api"
+        variables:
+          terminalIp: { default: "192.168.1.42" }
+          port: { default: "9876" }
+    get:
+      tags: [Utility]
+      operationId: health
+      summary: Terminalın əlçatanlığı
+      description: |
+        Tam ünvan `GET /api/health`. İmza tələb etmir.
+
+        İnteqrasiyanın ilk yoxlama nöqtəsi — terminala şəbəkə üzərindən çıxışı
+        təsdiqləyir. Fiskal sənəd yaratmır, növbə vəziyyətindən asılı deyil.
+      responses:
+        "200":
+          description: Terminal əlçatandır
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /versions:
+    servers:
+      - url: "http://{terminalIp}:{port}/api"
+        variables:
+          terminalIp: { default: "192.168.1.42" }
+          port: { default: "9876" }
+    get:
+      tags: [Utility]
+      operationId: versions
+      summary: Dəstəklənən API versiyaları
+      description: |
+        Tam ünvan `GET /api/versions`. İmza tələb etmir.
+
+        Hansı versiyaların aktiv olduğunu qaytarır.
+      responses:
+        "200":
+          description: Versiya siyahısı
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "410":
+          description: |
+            Versiya söndürülüb.
+
+            | Kod | Səbəb |
+            |---|---|
+            | `VERSION_SUNSETTED` | Bu API versiyası istismardan çıxarılıb |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /device:
+    get:
+      tags: [Device]
+      operationId: deviceInfo
+      summary: NKA məlumatları
+      description: |
+        Terminalın zavod nömrəsi, seriya nömrəsi, firmware versiyası və növbənin
+        cari vəziyyəti.
+
+        Yalnız oxuyur — fiskal sənəd yaratmır, `X-Request-Id` tələb etmir.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+      responses:
+        "200":
+          description: Cihaz məlumatları
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `FISCAL_DEVICE_UNREACHABLE` | Fiskal modul cavab vermir — USB bağlantısı və ya sürücü problemi |
+            | `FISCAL_HID_OPEN_FAILED` | Cihazın aparat interfeysi açıla bilmədi |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /shift:
+    get:
+      tags: [Shift]
+      operationId: shiftInfo
+      summary: Növbənin vəziyyəti
+      description: |
+        Növbənin açıq olub-olmadığını, açılış vaxtını və növbə ərzində
+        rəsmiləşdirilmiş sənəd sayını qaytarır.
+
+        **Satışdan əvvəl bu yoxlanılmalıdır** — növbə bağlıdırsa heç bir
+        maliyyə sənədi yaradıla bilməz.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+      responses:
+        "200":
+          description: Növbə məlumatı
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /shift/open:
+    post:
+      tags: [Shift]
+      operationId: openShift
+      summary: Növbənin açılması
+      description: |
+        Növbəni açır. Gövdə tələb olunmur — boş obyekt `{}` göndərin.
+
+        **Növbə haqqında**
+
+        - Növbə açılmadan satış, avans, nisyə, geri qaytarma, ləğv, korreksiya
+          və kassa əməliyyatları mümkün deyil.
+        - Növbə **24 saatdan çox** açıq qala bilməz; bu müddət keçdikdən sonra
+          cihaz yeni sənəd qəbul etmir və növbə bağlanmalıdır.
+        - Terminalda kassir daxil olmuş olmalıdır.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: false
+        content:
+          application/json; charset=UTF-8:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Növbə açıldı
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `SHIFT_ALREADY_OPEN` | Növbə artıq açıqdır — yenidən açmaq lazım deyil |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /shift/close:
+    post:
+      tags: [Shift]
+      operationId: closeShift
+      summary: Növbənin bağlanması (Z hesabatı)
+      description: |
+        Növbəni bağlayır və **Z hesabatını** formalaşdırır. Cavabda növbə üzrə
+        bütün dövriyyə qaytarılır: satış, geri qaytarma, ləğv, mədaxil, məxaric,
+        korreksiya sayları və məbləğləri, ƏDV dərəcələri üzrə bölgü, sənəd
+        nömrələrinin aralığı.
+
+        Terminalda bank modulu konfiqurasiya olunubsa, fiskal bağlanışdan
+        **əvvəl** bankın gün sonu (end-of-day) əməliyyatı icra edilir.
+
+        Əməliyyat geri qaytarılmır — `X-Request-Id` göndərilməsi tövsiyə olunur.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: false
+        content:
+          application/json; charset=UTF-8:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Növbə bağlandı, Z hesabatı qaytarıldı
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `SHIFT_NOT_OPEN` | Bağlanacaq açıq növbə yoxdur |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /shift/x-report:
+    get:
+      tags: [Shift]
+      operationId: xReport
+      summary: X hesabatı
+      description: |
+        Növbəni **bağlamadan** cari dövriyyəni qaytarır. Fiskal sənəd yaratmır,
+        sənəd nömrəsi sərf etmir, istənilən sayda çağırıla bilər.
+
+        Z hesabatından fərqi: Z növbəni bağlayır və rəsmi fiskal sənəddir,
+        X isə yalnız aralıq məlumatdır.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+      responses:
+        "200":
+          description: X hesabatı
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "409":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `SHIFT_NOT_OPEN` | Növbə bağlıdır — hesabat veriləcək dövriyyə yoxdur |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /shift/control-tape:
+    get:
+      tags: [Shift]
+      operationId: controlTape
+      summary: Kontrol lent
+      description: |
+        Növbə ərzində rəsmiləşdirilmiş sənədlərin siyahısı — hər sənədin
+        nömrəsi, tipi, vaxtı və məbləği.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+      responses:
+        "200":
+          description: Kontrol lent
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "409":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `SHIFT_NOT_OPEN` | Növbə bağlıdır |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /sales:
+    post:
+      tags: [Sales]
+      operationId: createSale
+      summary: Satış çeki
+      description: |
+        Fiskal satış sənədi yaradır. Nağd, nağdsız, avans, nisyə və bonus ödəniş
+        növlərinin kombinasiyasını dəstəkləyir.
+
+        Hər sahənin mənası, hesablanma qaydası və məhdudiyyətləri aşağıdakı
+        `SaleRequest` sxemindədir.
+
+        **Məlumatlar `application/json; charset=UTF-8` formatında göndərilməlidir.**
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/UseTerminalBankHeader"
+        - $ref: "#/components/parameters/AutoPrintHeader"
+        - $ref: "#/components/parameters/ReceiptNoteHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema: { $ref: "#/components/schemas/SaleRequest" }
+            examples:
+              nagdSatis:
+                summary: Nağd satış — 15 ₼, müştəri 20 ₼ verib
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  items:
+                    - itemName: "Qovurulmuş Fıstıq 100 qram"
+                      itemCodeType: 1
+                      itemCode: "1564854651"
+                      itemQuantityType: 0
+                      itemQuantity: 3.0
+                      itemPrice: 5.0
+                      itemSum: 15.0
+                      itemVatPercent: 18.0
+                  sum: 15.0
+                  cashSum: 15.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  incomingSum: 20.0
+                  changeSum: 5.0
+                  vatAmounts:
+                    - vatSum: 15.0
+                      vatPercent: 18.0
+              kenarPos:
+                summary: Kart kənar POS-da çəkilib (X-Use-Terminal-Bank false)
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  rrn: "3240DC03432A"
+                  items:
+                    - itemName: "Çanta"
+                      itemCodeType: 0
+                      itemCode: "123456789"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 100.0
+                      itemSum: 100.0
+                      itemVatPercent: 18.0
+                  sum: 100.0
+                  cashSum: 0.0
+                  cashlessSum: 100.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  vatAmounts:
+                    - vatSum: 100.0
+                      vatPercent: 18.0
+              coxKartli:
+                summary: İki kartla ödəniş (transactions)
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  transactions:
+                    - rrn: "3240DC03432A"
+                      approvalCode: "78a456"
+                      amount: 80.0
+                      type: "PURCHASE"
+                    - rrn: "4230CD02343B"
+                      amount: 20.0
+                      type: "PURCHASE"
+                  items:
+                    - itemName: "Çanta"
+                      itemCodeType: 0
+                      itemCode: "123456789"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 100.0
+                      itemSum: 100.0
+                      itemVatPercent: 18.0
+                  sum: 100.0
+                  cashSum: 0.0
+                  cashlessSum: 100.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  vatAmounts:
+                    - vatSum: 100.0
+                      vatPercent: 18.0
+              avansIleSatis:
+                summary: Avansla satış — 110 ₼-lıq avansdan silinir
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  parents: ["7XpJwc7ymNJ123JYnKZ5Sn37mjkVCFtqWPHdHEWjjjmmsyv"]
+                  items:
+                    - itemName: "Qovurulmuş Fıstıq 100 qram"
+                      itemCodeType: 1
+                      itemCode: "1564854651"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 110.0
+                      itemSum: 110.0
+                      itemVatPercent: 18.0
+                  sum: 110.0
+                  cashSum: 0.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 110.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  vatAmounts:
+                    - vatSum: 110.0
+                      vatPercent: 18.0
+              nisyeSatisi:
+                summary: Nisyə satışı — ilkin ödəniş 30 ₼, nisyəyə 195 ₼
+                description: "25 + 5 = 30 = sum;  225 − 30 = 195 = creditSum."
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  creditContract: "CR-2026-0001"
+                  items:
+                    - itemName: "Çanta"
+                      itemCodeType: 0
+                      itemCode: "123456789"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 125.0
+                      itemSum: 125.0
+                      itemCreditpaySum: 25.0
+                      itemVatPercent: 18.0
+                    - itemName: "Pul kisəsi"
+                      itemCodeType: 0
+                      itemCode: "222222"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 100.0
+                      itemSum: 100.0
+                      itemCreditpaySum: 5.0
+                      itemVatPercent: 18.0
+                  sum: 30.0
+                  cashSum: 30.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 195.0
+                  bonusSum: 0.0
+                  incomingSum: 30.0
+                  changeSum: 0.0
+                  vatAmounts:
+                    - vatSum: 30.0
+                      vatPercent: 18.0
+      responses:
+        "200": { $ref: "#/components/responses/DocumentCreated" }
+        "400":
+          description: |
+            Sorğu gövdəsi qaydalara uyğun deyil.
+
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_EMPTY_BODY` | Gövdə boşdur |
+            | `VALIDATION_INVALID_JSON` | Gövdə düzgün JSON deyil |
+            | `VALIDATION_REQUIRED_FIELD` | Məcburi sahə göndərilməyib (`items`, `cashier`, `currency` və s.) |
+            | `VALIDATION_DUPLICATE_BARCODE` | Eyni `itemCode` sənəddə iki dəfə var |
+            | `VALIDATION_TOO_MANY_ITEMS` | Sətir sayı icazə verilən həddi aşır |
+            | `VALIDATION_INVALID_VAT_PERCENT` | `itemVatPercent` mağazanın qeydiyyat dərəcəsinə uyğun deyil |
+            | `VALIDATION_CREDIT_PAY_SUM_REQUIRED` | `creditSum > 0`, lakin bəzi sətirlərdə `itemCreditpaySum` yoxdur |
+            | `VALIDATION_PARENT_NOT_FOUND` | `parents`-dəki avans çeki tapılmadı |
+            | `VALIDATION_PREPAY_TYPE_MISMATCH` | Satılan mal avans çekində yoxdur |
+            | `VALIDATION_PREPAY_EXCEEDS_REMAINING` | Miqdar avansda qalan miqdarı aşır |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "402": { $ref: "#/components/responses/BankError" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `SHIFT_NOT_OPEN` | Növbə açıq deyil |
+            | `SHIFT_EXPIRED` | Növbə 24 saatdan çox açıqdır, bağlanmalıdır |
+            | `IDEMPOTENCY_KEY_REUSED` | `X-Request-Id` başqa sorğu üçün istifadə olunub |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "422":
+          description: |
+            Fiskal cihaz sənədi rədd etdi.
+
+            | Kod | Səbəb |
+            |---|---|
+            | `FISCAL_INVALID_TOTAL_SUM` | `sum` ödəniş komponentlərinin cəminə bərabər deyil |
+            | `FISCAL_INVALID_ITEMS_SUM` | Sətirlərin cəmi sənədin məbləği ilə uyğun gəlmir |
+            | `FISCAL_INVALID_ITEM_SUM` | `itemSum ≠ itemPrice × itemQuantity` |
+            | `FISCAL_ITEMS_EMPTY` | `items` massivi boşdur |
+            | `FISCAL_INVALID_CHANGE_SUM` | `changeSum ≠ incomingSum − cashSum` |
+            | `FISCAL_INVALID_VAT_AMOUNTS_TOTAL` | `vatAmounts` cəmi sənədlə uyğun gəlmir |
+            | `FISCAL_INVALID_VAT_PERCENT` | Sətirdə yolverilməz ƏDV dərəcəsi |
+            | `FISCAL_ITEM_CODE_INVALID_LENGTH` | `itemCode` uzunluğu yolverilməzdir |
+            | `FISCAL_INVALID_ITEM_CODE_TYPE` | `itemCodeType` yolverilməzdir |
+            | `FISCAL_ILLEGAL_ITEM_NAME` | `itemName` icazəsiz simvol daşıyır |
+            | `FISCAL_TOO_MANY_ITEMS` | Sətir sayı cihazın həddini aşır |
+            | `FISCAL_INVALID_RRN_LENGTH` | `rrn` uzunluğu 12–16 aralığında deyil |
+            | `FISCAL_INVALID_RRN_SYMBOLS` | `rrn` icazəsiz simvol daşıyır |
+            | `FISCAL_RRN_AND_TRANSACTIONS_CONFLICT` | `rrn` və `transactions` birlikdə göndərilib |
+            | `FISCAL_TOO_MANY_TRANSACTIONS` | 5-dən çox ödəniş ayağı |
+            | `FISCAL_DUPLICATE_RRN_IN_TRANSACTIONS` | `transactions` daxilində eyni `rrn` təkrarlanır |
+            | `FISCAL_BOTH_MARKING_CODES_USED` | `itemMarkingCode` və `itemMarkingCodes` birlikdə |
+            | `FISCAL_MARKING_CODES_QUANTITY_MISMATCH` | Marka kodlarının sayı `itemQuantity` ilə uyğun deyil |
+            | `FISCAL_TOO_MANY_MARKING_CODES` | 50-dən çox marka kodu |
+            | `FISCAL_INVALID_PARENTS_QUANTITY` | `parents` massivində birdən çox element |
+            | `FISCAL_INVALID_PARENT_FISCAL_ID` | `parents`-dəki fiskal ID yanlışdır |
+            | `FISCAL_PARENT_REMAINING_AMOUNT_SMALL` | Avansda qalan məbləğ tələb olunandan azdır |
+            | `FISCAL_ITEM_CREDITPAY_SUM_FORBIDDEN` | Nisyə olmayan sənəddə `itemCreditpaySum` göndərilib |
+            | `FISCAL_ITEM_CREDITPAY_SUM_MANDATORY` | Nisyə sənədində sətirlərin birində `itemCreditpaySum` yoxdur |
+            | `FISCAL_INVALID_ITEM_CREDITPAY_SUM` | `itemCreditpaySum` sətir məbləğini aşır |
+            | `FISCAL_INVALID_TOTAL_FOR_CREDITPAY_ITEMS` | `Σ itemCreditpaySum ≠ sum` |
+            | `FISCAL_INVALID_ITEM_MARGIN_PRICE` | Marja qiyməti yanlışdır |
+            | `FISCAL_INVALID_ITEM_MARGIN_SUM` | Marja məbləği `itemSum`-dan böyükdür |
+            | `FISCAL_DOC_TIME_BEFORE_PREVIOUS` | Sənəd vaxtı əvvəlki sənəddən əvvəldir |
+            | `FISCAL_DOC_TIME_OUT_OF_RANGE` | Sənəd vaxtı icazəli aralıqdan kənardır |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /prepayments:
+    post:
+      tags: [Prepayments]
+      operationId: createPrepayment
+      summary: Avans (beh) çeki
+      description: |
+        Avans (beh) sənədi yaradır — müştəri pulu qabaqcadan ödəyir.
+
+        Avansın xərclənməsi ayrıca ünvan deyil: `POST /sales` sorğusunda
+        `parents` və `prepaymentSum` sahələri ilə aparılır.
+
+        **Məlumatlar `application/json; charset=UTF-8` formatında göndərilməlidir.**
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/UseTerminalBankHeader"
+        - $ref: "#/components/parameters/AutoPrintHeader"
+        - $ref: "#/components/parameters/ReceiptNoteHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema: { $ref: "#/components/schemas/PrepaymentRequest" }
+            examples:
+              commodity:
+                summary: COMMODITY — konkret mala görə
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  prepayType: "COMMODITY"
+                  items:
+                    - itemName: "Qovurulmuş Fıstıq 100 qram"
+                      itemCodeType: 1
+                      itemCode: "1564854651"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 110.0
+                      itemSum: 110.0
+                      itemVatPercent: 18.0
+                  sum: 110.0
+                  cashSum: 110.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  incomingSum: 110.0
+                  changeSum: 0.0
+                  vatAmounts:
+                    - vatSum: 110.0
+                      vatPercent: 18.0
+              gift:
+                summary: GIFT — hədiyyə kartı
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  prepayType: "GIFT"
+                  items:
+                    - itemName: "Hədiyyə kartı"
+                      itemCodeType: 0
+                      itemCode: "GIFT100"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 100.0
+                      itemSum: 100.0
+                      itemVatPercent: 18.0
+                  sum: 100.0
+                  cashSum: 100.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  incomingSum: 100.0
+                  changeSum: 0.0
+                  vatAmounts:
+                    - vatSum: 100.0
+                      vatPercent: 18.0
+              deposit:
+                summary: DEPOSIT — təyinatsız depozit
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  prepayType: "DEPOSIT"
+                  items:
+                    - itemName: "Avans depoziti"
+                      itemCodeType: 0
+                      itemCode: "DEP"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 50.0
+                      itemSum: 50.0
+                      itemVatPercent: 18.0
+                  sum: 50.0
+                  cashSum: 50.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  incomingSum: 50.0
+                  changeSum: 0.0
+                  vatAmounts:
+                    - vatSum: 50.0
+                      vatPercent: 18.0
+      responses:
+        "200": { $ref: "#/components/responses/DocumentCreated" }
+        "400":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_REQUIRED_FIELD` | `prepayType` və ya `items` göndərilməyib |
+            | `VALIDATION_DUPLICATE_BARCODE` | Eyni `itemCode` iki dəfə |
+            | `VALIDATION_INVALID_VAT_PERCENT` | ƏDV dərəcəsi mağazanın dərəcəsinə uyğun deyil |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "402": { $ref: "#/components/responses/BankError" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409": { $ref: "#/components/responses/ShiftError" }
+        "422":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `FISCAL_INVALID_TOTAL_SUM` | Məbləğ balansı pozulub |
+            | `FISCAL_INVALID_ITEM_SUM` | `itemSum ≠ itemPrice × itemQuantity` |
+            | `FISCAL_INVALID_CHANGE_SUM` | `changeSum` yanlış hesablanıb |
+            | `FISCAL_ILLEGAL_ITEM_NAME` | `itemName` icazəsiz simvol daşıyır |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /credit-payments:
+    post:
+      tags: [Credit]
+      operationId: createCreditPayment
+      summary: Nisyə ödənişi
+      description: |
+        Nisyə satışına qarşı taksit ödənişi sənədi yaradır.
+
+        Taksit ardıcıllığı, qalıq borc və sətir uyğunluğu qaydaları
+        `CreditPaymentRequest` sxemindəki sahə təsvirlərindədir.
+
+        **Məlumatlar `application/json; charset=UTF-8` formatında göndərilməlidir.**
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/UseTerminalBankHeader"
+        - $ref: "#/components/parameters/AutoPrintHeader"
+        - $ref: "#/components/parameters/ReceiptNoteHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema: { $ref: "#/components/schemas/CreditPaymentRequest" }
+            examples:
+              birinciTaksit:
+                summary: Birinci taksit — 125 ₼-lıq sətirdən 25 ₼ ödənilir
+                description: "sum 25 + residue 100 = 125 (sətrin dəyəri)."
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  parentDocument: "7XpJwc7ymNJ123JYnKZ5Sn37mjkVCFtqWPHdHEWjjjmmsyv"
+                  creditContract: "CR-2026-0001"
+                  paymentNumber: 1
+                  residue: 100.0
+                  items:
+                    - itemName: "Çanta"
+                      itemCodeType: 0
+                      itemCode: "123456789"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 125.0
+                      itemSum: 125.0
+                      itemCreditpaySum: 25.0
+                      itemVatPercent: 18.0
+                  sum: 25.0
+                  cashSum: 25.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  incomingSum: 25.0
+                  changeSum: 0.0
+                  vatAmounts:
+                    - vatSum: 25.0
+                      vatPercent: 18.0
+      responses:
+        "200": { $ref: "#/components/responses/DocumentCreated" }
+        "400":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_REQUIRED_FIELD` | `parentDocument`, `paymentNumber`, `residue` və ya `items` yoxdur |
+            | `VALIDATION_PARENT_NOT_FOUND` | Valideyn nisyə satışı tapılmadı |
+            | `VALIDATION_CREDIT_ITEM_MISMATCH` | Sətirlər valideyn satışdakı mallarla uyğun gəlmir |
+            | `VALIDATION_CREDIT_PAY_SUM_REQUIRED` | Çoxsətirli ödənişdə `itemCreditpaySum` çatışmır |
+            | `VALIDATION_CREDIT_PAY_EXCEEDS_REMAINING` | Ödəniş sətrin qalan balansını aşır |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "402": { $ref: "#/components/responses/BankError" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409": { $ref: "#/components/responses/ShiftError" }
+        "422":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `FISCAL_PARENT_NOT_CREDIT_SALE` | `parentDocument` nisyə satışı deyil |
+            | `FISCAL_CREDIT_CONTRACT_NUMBER_MISMATCH` | `creditContract` valideyn satışdakı ilə uyğun gəlmir |
+            | `FISCAL_CREDIT_PAYMENT_CONTRACT_MISMATCH` | Müqavilə nömrəsi taksit sənədində fərqlidir |
+            | `FISCAL_CREDIT_PAYMENT_NUMBER_NOT_ONE` | İlk taksitin nömrəsi 1 deyil |
+            | `FISCAL_CREDIT_PAYMENT_NUMBER_NOT_SEQUENTIAL` | Taksit nömrəsi ardıcıl deyil |
+            | `FISCAL_CREDIT_SUM_RESIDUE_MISMATCH` | `sum + residue` əvvəlki `residue`-ya bərabər deyil |
+            | `FISCAL_CREDIT_RESIDUE_NOT_SMALLER` | `residue` əvvəlkindən kiçik deyil |
+            | `FISCAL_INVALID_RESIDUE_SUM` | `residue` dəyəri yolverilməzdir |
+            | `FISCAL_CREDIT_PAYMENT_ALREADY_COMPLETED` | Borc tam ödənilib, yeni taksit qəbul edilmir |
+            | `FISCAL_CREDIT_PAYMENT_ITEM_MISMATCH` | Sətir ilkin satışdakından fərqlidir |
+            | `FISCAL_CREDIT_INITIAL_RESIDUE_MISMATCH` | İlkin ödəniş + qalıq nisyə məbləğinə bərabər deyil |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /voids:
+    post:
+      tags: [Voids]
+      operationId: createVoid
+      summary: Sənədin ləğvi (storno)
+      description: |
+        Sənədi tam ləğv edir (storno). Yalnız **eyni növbə** ərzində mümkündür;
+        növbə bağlandıqdan sonra `POST /refunds` istifadə olunur.
+
+        **Məlumatlar `application/json; charset=UTF-8` formatında göndərilməlidir.**
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/UseTerminalBankHeader"
+        - $ref: "#/components/parameters/AutoPrintHeader"
+        - $ref: "#/components/parameters/ReceiptNoteHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema: { $ref: "#/components/schemas/VoidRequest" }
+            examples:
+              satisLegvi:
+                summary: Nağd satışın ləğvi
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  parentDocument: "7XpJwc7ymNJ123JYnKZ5Sn37mjkVCFtqWPHdHEWjjjmmsyv"
+                  sum: 15.0
+                  cashSum: 15.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  vatAmounts:
+                    - vatSum: 15.0
+                      vatPercent: 18.0
+      responses:
+        "200": { $ref: "#/components/responses/DocumentCreated" }
+        "400":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_REQUIRED_FIELD` | `parentDocument` göndərilməyib |
+            | `VALIDATION_PARENT_NOT_FOUND` | Ləğv ediləcək sənəd tapılmadı |
+            | `VALIDATION_DOCUMENT_ALREADY_VOIDED` | Sənəd artıq ləğv edilib |
+            | `VALIDATION_DOCUMENT_ALREADY_REFUNDED` | Sənəd üzrə geri qaytarma olub — ləğv mümkün deyil |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409": { $ref: "#/components/responses/ShiftError" }
+        "422":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `FISCAL_INVALID_PARENT_DOC_LENGTH` | `parentDocument` uzunluğu yanlışdır |
+            | `FISCAL_INVALID_PARENT_FISCAL_ID` | Valideyn fiskal ID tanınmır |
+            | `FISCAL_INVALID_TOTAL_SUM` | Məbləğ balansı pozulub |
+            | `BANK_REVERSE_FAILED` | Bank ləğvi rədd etdi |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /refunds:
+    post:
+      tags: [Refunds]
+      operationId: createRefund
+      summary: Geri qaytarma
+      description: |
+        Sənədin tam və ya qismən geri qaytarılması. Növbə məhdudiyyəti yoxdur.
+
+        **Məlumatlar `application/json; charset=UTF-8` formatında göndərilməlidir.**
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/UseTerminalBankHeader"
+        - $ref: "#/components/parameters/AutoPrintHeader"
+        - $ref: "#/components/parameters/ReceiptNoteHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema: { $ref: "#/components/schemas/RefundRequest" }
+            examples:
+              satisQaytarmasi:
+                summary: Satışın qaytarılması (refundType 0)
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  refundType: 0
+                  parentDocument: "7XpJwc7ymNJ123JYnKZ5Sn37mjkVCFtqWPHdHEWjjjmmsyv"
+                  items:
+                    - itemName: "Çanta"
+                      itemCodeType: 0
+                      itemCode: "123456789"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 100.0
+                      itemSum: 100.0
+                      itemVatPercent: 18.0
+                  sum: 100.0
+                  cashSum: 100.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  vatAmounts:
+                    - vatSum: 100.0
+                      vatPercent: 18.0
+              avansQaytarmasi:
+                summary: Avansın qaytarılması (refundType 6)
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  refundType: 6
+                  parentDocument: "7XpJwc7ymNJ123JYnKZ5Sn37mjkVCFtqWPHdHEWjjjmmsyv"
+                  items:
+                    - itemName: "Qovurulmuş Fıstıq 100 qram"
+                      itemCodeType: 1
+                      itemCode: "1564854651"
+                      itemQuantityType: 0
+                      itemQuantity: 1.0
+                      itemPrice: 110.0
+                      itemSum: 110.0
+                      itemVatPercent: 18.0
+                  sum: 110.0
+                  cashSum: 110.0
+                  cashlessSum: 0.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  vatAmounts:
+                    - vatSum: 110.0
+                      vatPercent: 18.0
+      responses:
+        "200": { $ref: "#/components/responses/DocumentCreated" }
+        "400":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_REQUIRED_FIELD` | `parentDocument` və ya `items` göndərilməyib |
+            | `VALIDATION_PARENT_NOT_FOUND` | Orijinal sənəd tapılmadı |
+            | `VALIDATION_REFUND_ITEM_MISMATCH` | Qaytarılan mal orijinal sənəddə yoxdur |
+            | `VALIDATION_REFUND_EXCEEDS_SOLD` | Miqdar qalan satılmış miqdarı aşır |
+            | `VALIDATION_DOCUMENT_ALREADY_VOIDED` | Sənəd ləğv edilib — qaytarma mümkün deyil |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "422":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `FISCAL_INVALID_PARENT_FISCAL_ID` | Valideyn fiskal ID tanınmır |
+            | `FISCAL_INVALID_TOTAL_SUM` | Məbləğ balansı pozulub |
+            | `FISCAL_INVALID_ITEMS_SUM` | Sətirlərin cəmi sənədlə uyğun gəlmir |
+            | `BANK_REFUND_FAILED` | Bank geri ödənişi rədd etdi |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /corrections:
+    post:
+      tags: [Corrections]
+      operationId: createCorrection
+      summary: Korreksiya çeki
+      description: |
+        Keçmiş dövr üzrə qeydə alınmamış dövriyyəni rəsmiləşdirir.
+
+        **Məlumatlar `application/json; charset=UTF-8` formatında göndərilməlidir.**
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/AutoPrintHeader"
+        - $ref: "#/components/parameters/ReceiptNoteHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema: { $ref: "#/components/schemas/CorrectionRequest" }
+            examples:
+              korreksiya:
+                summary: Nağdsız dövriyyənin korreksiyası
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  firstOperationAtUtc: "2026-05-24T13:35:52Z"
+                  lastOperationAtUtc: "2026-05-24T13:37:32Z"
+                  sum: 15.0
+                  cashSum: 0.0
+                  cashlessSum: 15.0
+                  prepaymentSum: 0.0
+                  creditSum: 0.0
+                  bonusSum: 0.0
+                  vatAmounts:
+                    - vatSum: 15.0
+                      vatPercent: 18.0
+      responses:
+        "200": { $ref: "#/components/responses/DocumentCreated" }
+        "400":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_REQUIRED_FIELD` | Tarix sahələri və ya `vatAmounts` göndərilməyib |
+            | `VALIDATION_INVALID_DATE_RANGE` | `lastOperationAtUtc` `firstOperationAtUtc`-dan əvvəldir |
+            | `VALIDATION_INVALID_VAT_PERCENT` | ƏDV dərəcəsi mağazanın dərəcəsinə uyğun deyil |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409": { $ref: "#/components/responses/ShiftError" }
+        "422":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `FISCAL_INVALID_TOTAL_SUM` | Məbləğ balansı pozulub |
+            | `FISCAL_INVALID_VAT_AMOUNTS_TOTAL` | `vatAmounts` cəmi sənədlə uyğun gəlmir |
+            | `FISCAL_INVALID_DATETIME` | Tarix formatı yolverilməzdir |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /cash/deposits:
+    post:
+      tags: [Cash]
+      operationId: cashDeposit
+      summary: Kassaya mədaxil
+      description: |
+        Kassaya nağd vəsaitin qoyulması — məsələn növbənin əvvəlində xırda pul.
+
+        Satış deyil: dövriyyəyə daxil edilmir, ƏDV hesablanmır, yalnız kassa
+        qalığını artırır. `items` və `vatAmounts` tələb olunmur.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/AutoPrintHeader"
+        - $ref: "#/components/parameters/ReceiptNoteHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema: { $ref: "#/components/schemas/CashRequest" }
+            examples:
+              medaxil:
+                summary: 200 ₼ mədaxil
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  sum: 200.0
+      responses:
+        "200": { $ref: "#/components/responses/DocumentCreated" }
+        "400":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_REQUIRED_FIELD` | `sum` göndərilməyib |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409": { $ref: "#/components/responses/ShiftError" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /cash/withdrawals:
+    post:
+      tags: [Cash]
+      operationId: cashWithdrawal
+      summary: Kassadan məxaric
+      description: |
+        Kassadan nağd vəsaitin çıxarılması (inkassasiya).
+
+        Kassa qalığı tələb olunan məbləğdən azdırsa əməliyyat rədd edilir —
+        olmayan pulu çıxarmaq mümkün deyil.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/AutoPrintHeader"
+        - $ref: "#/components/parameters/ReceiptNoteHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema: { $ref: "#/components/schemas/CashRequest" }
+            examples:
+              mexaric:
+                summary: 50 ₼ məxaric
+                value:
+                  cashier: "Test Cashier"
+                  currency: "AZN"
+                  sum: 50.0
+      responses:
+        "200": { $ref: "#/components/responses/DocumentCreated" }
+        "400":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_CASH_BALANCE_LOW` | Kassa qalığı tələb olunan məbləğdən azdır |
+            | `VALIDATION_REQUIRED_FIELD` | `sum` göndərilməyib |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "403": { $ref: "#/components/responses/CashierError" }
+        "409": { $ref: "#/components/responses/ShiftError" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /documents/last:
+    get:
+      tags: [Documents]
+      operationId: lastDocument
+      summary: Sonuncu sənəd
+      description: |
+        Terminalda rəsmiləşdirilmiş sonuncu fiskal sənədin məlumatları —
+        fiskal ID, sənəd nömrəsi, tipi, məbləği və vaxtı.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+      responses:
+        "200":
+          description: Sonuncu sənəd
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /documents/{fiscalId}/exists:
+    get:
+      tags: [Documents]
+      operationId: documentExists
+      summary: Sənədin mövcudluğunun yoxlanması
+      description: |
+        Fiskal ID üzrə sənədin mövcudluğunu təsdiqləyir.
+
+        Sənədin tipi və məbləği terminalın öz qeydlərindən müəyyən edilir —
+        əlavə parametr göndərmək lazım deyil.
+
+        `fiscalId` **tam** formada verilməlidir; çekdə çap olunan qısa
+        12 simvollu forma qəbul edilmir.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/FiscalIdPath"
+      responses:
+        "200":
+          description: Yoxlamanın nəticəsi
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "404":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `DOCUMENT_NOT_FOUND` | Bu fiskal ID ilə sənəd bu terminal tərəfindən verilməyib |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /documents/{fiscalId}/copy:
+    post:
+      tags: [Documents]
+      operationId: documentCopy
+      summary: Çek surətinin çapı
+      description: |
+        Sənədin çek surətini terminalda təkrar çap edir.
+
+        Surət terminalın **lokal qeydlərindən** bərpa olunur: fiskal yaddaşa
+        sorğu göndərilmir, yeni fiskal sənəd yaranmır, sənəd nömrəsi sərf
+        olunmur. Çekin üzərində "Təkrar çap" qeydi əks olunur.
+
+        Cavabın `data` bloku: `fiscalId`, `shortFiscalId` (çekdə çap olunan
+        12 simvollu forma), `documentType`, `total`, `printed`.
+
+        `printed = false` — sənəd tapılıb, lakin çap baş tutmayıb (kağız yoxdur
+        və ya printer əlçatmazdır).
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - $ref: "#/components/parameters/FiscalIdPath"
+      requestBody:
+        required: false
+        content:
+          application/json; charset=UTF-8:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Surət çapa göndərildi
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "404":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `DOCUMENT_NOT_FOUND` | Sənəd bu terminal tərəfindən verilməyib |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "405":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `METHOD_NOT_ALLOWED` | Bu ünvan yalnız POST qəbul edir |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /reports/periodic-z:
+    post:
+      tags: [Shift]
+      operationId: periodicZReport
+      summary: Dövri Z hesabatı
+      description: |
+        İki tarix arasındakı bütün Z hesabatlarının yekunu.
+
+        `from` və `to` ISO-8601 UTC formatındadır. Gövdə boş göndərilə bilməz.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+      requestBody:
+        required: true
+        content:
+          application/json; charset=UTF-8:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from:
+                  allOf: [{ $ref: "#/components/schemas/DateTimeUTC" }]
+                  description: Dövrün başlanğıcı (UTC).
+                to:
+                  allOf: [{ $ref: "#/components/schemas/DateTimeUTC" }]
+                  description: Dövrün sonu (UTC).
+            examples:
+              dovr:
+                summary: Bir aylıq dövr
+                value:
+                  from: "2026-05-01T00:00:00Z"
+                  to: "2026-05-24T23:59:59Z"
+      responses:
+        "200":
+          description: Dövri Z hesabatı
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `VALIDATION_EMPTY_BODY` | Gövdə boşdur |
+            | `VALIDATION_INVALID_DATE_RANGE` | Tarix aralığı yanlışdır |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "422":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `FISCAL_DATE_TO_BEFORE_FROM` | `to` `from`-dan əvvəldir |
+            | `FISCAL_DATE_TO_IN_FUTURE` | `to` gələcək tarixdir |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "502": { $ref: "#/components/responses/DeviceUnreachable" }
+
+  /operations/{requestId}:
+    get:
+      tags: [Operations]
+      operationId: getOperation
+      summary: Əməliyyatın nəticəsinin oxunması
+      description: |
+        Yazma sorğusuna cavab alınmadıqda əməliyyatın nəticəsini müəyyən edir.
+
+        | Nəticə | Mənası |
+        |---|---|
+        | `200` | Sənəd yaradılıb; saxlanmış cavab qaytarılır. Təkrar göndərmə **lazım deyil** |
+        | `404` | Bu açar üzrə sənəd yoxdur. Eyni açar ilə təkrar göndərmək **təhlükəsizdir** |
+
+        Bu ünvan yalnız `X-Request-Id` ilə göndərilmiş sorğular üçün işləyir.
+      parameters:
+        - $ref: "#/components/parameters/AuthTimestampHeader"
+        - $ref: "#/components/parameters/AuthNonceHeader"
+        - $ref: "#/components/parameters/AuthSignatureHeader"
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Əvvəlki sorğuda göndərilmiş `X-Request-Id` dəyəri.
+          example: "3f2a9c14-6b8e-4f0a-9c11-2d6a7e5b0c33"
+      responses:
+        "200":
+          description: Saxlanmış cavab
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "404":
+          description: |
+            | Kod | Səbəb |
+            |---|---|
+            | `ENDPOINT_NOT_FOUND` | Bu açar üzrə saxlanmış cavab yoxdur — sənəd yaranmayıb |
+          content:
+            application/json; charset=UTF-8:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+components:
+
+  parameters:
+
+    AuthTimestampHeader:
+      name: X-Auth-Timestamp
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^\d{14}$'
+        example: "20260813102241"
+      description: "Cari tarix və saat. Format: `yyyyMMddHHmmss`."
+
+    AuthNonceHeader:
+      name: X-Auth-Nonce
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        example: "a7Kd91Zq"
+      description: |
+        Təsadüfi mətn. Hər sorğuda dəyişməlidir. Minimum uzunluq: **8 simvol**.
+
+    AuthSignatureHeader:
+      name: X-Auth-Signature
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-f0-9]{64}$'
+        example: "dcba7a488cc95b14a92b1ee9cf25ec87e6be5f52a5003ce82e6da087e071c193"
+      description: |
+        Avtorizasiya imzası — SHA-256, kiçik hərflərlə hex (64 simvol):
+
+        `SHA256(SHA256(X-Auth-Timestamp) + ':' + X-Auth-Nonce + ':' + key)`
+
+    RequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        example: "3f2a9c14-6b8e-4f0a-9c11-2d6a7e5b0c33"
+      description: |
+        İdempotentlik açarı — unikal dəyər (UUID tövsiyə olunur).
+
+        **Nəyə lazımdır:** fiskal sənəd geri qaytarılmır. Şəbəkə qırıldıqda
+        cavab itə bilər, sənəd isə yaranmış olar. Bu açar eyni sorğunun təkrar
+        göndərilməsini təhlükəsiz edir.
+
+        Məcburi deyil, lakin hər yazma sorğusunda göndərilməsi **tövsiyə
+        olunur** — qorunma yalnız bu açarla işləyir.
+
+        | Vəziyyət | Nəticə |
+        |---|---|
+        | Açar həmin sorğu ilə sənəd yaradıb | Yeni sənəd yaranmır, ilk cavab qaytarılır — `IDEMPOTENCY_REPLAY`, cavabda `X-Idempotent-Replay: true` |
+        | Açarın əvvəlki cəhdi uğursuz olub | Açar sərbəstdir, eyni açarla təkrar göndərilə bilər |
+        | Açar **başqa** sorğu üçün istifadə olunub | `IDEMPOTENCY_KEY_REUSED` — yeni açar tələb olunur |
+
+        Əməliyyatın nəticəsini müəyyən etmək üçün: `GET /operations/{requestId}`.
+
+    UseTerminalBankHeader:
+      name: X-Use-Terminal-Bank
+      in: header
+      required: false
+      schema:
+        type: boolean
+        default: true
+      description: |
+        `cashlessSum > 0` olduqda terminalın öz bank modulunun işə salınıb-
+        salınmayacağı.
+
+        * `true` (**default**) — terminal kartı özü çəkir; `rrn` və `uuid`
+          cavabda qaytarılır.
+        * `false` — kart kənar POS-da çəkilib; `rrn` (və ya `transactions`)
+          gövdədə göndərilməlidir.
+
+    AutoPrintHeader:
+      name: X-Auto-Print
+      in: header
+      required: false
+      schema:
+        type: boolean
+        default: true
+      description: |
+        Bu sorğunun çekinin çap edilib-edilməyəcəyi.
+
+        * Header **göndərilmirsə** → `true` (çap olunur).
+        * `false` → bu sorğunun çeki çap olunmur; sənəd yenə rəsmiləşdirilir.
+
+        Terminaldakı avtomatik çap parametri ilə **VƏ** əlaqəsindədir: operator
+        çapı söndürübsə, `true` göndərmək onu geri qaytarmır. Yəni bu header
+        yalnız çapı **söndürə** bilər.
+
+        Fiskal sənədə təsiri yoxdur — yalnız kağıza çıxışı idarə edir. Çeki
+        sonradan `POST /documents/{fiscalId}/copy` ilə çap etmək olar.
+
+    ReceiptNoteHeader:
+      name: X-Receipt-Note
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 255
+        example: "Sifariş №4471"
+      description: |
+        Çekin altlığına əlavə olunan birdəfəlik qeyd. Yalnız həmin sorğunun
+        çekinə düşür, mağazanın daimi altlıq mətnini əvəz edir.
+
+        Çapa aid parametr olduğu üçün header ilə göndərilir — sorğu gövdəsi
+        yalnız fiskal məlumat daşıyır.
+
+    FiscalIdPath:
+      name: fiscalId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 40
+        maxLength: 64
+        example: "7XpJwc7ymNJ123JYnKZ5Sn37mjkVCFtqWPHdHEWjjjmmsyv"
+      description: |
+        Sənədin **tam** fiskal identifikatoru. Çekdə çap olunan qısa
+        12 simvollu forma qəbul edilmir.
+
+  schemas:
+
+    Envelope:
+      type: object
+      description: |
+        Bütün v1 cavablarının vahid formatı — uğur da, xəta da.
+      required: [ok, code, version, timestamp]
+      properties:
+        ok:
+          type: boolean
+          description: Sürətli yoxlama üçün. Dəqiq səbəb `code` sahəsindədir.
+        code:
+          $ref: "#/components/schemas/ApiCode"
+        version:
+          type: string
+          enum: ["v1"]
+          description: Həmişə `v1`.
+        requestId:
+          type: string
+          nullable: true
+          description: Sorğuda göndərilmiş `X-Request-Id`; göndərilməyibsə `null`.
+        timestamp:
+          allOf: [{ $ref: "#/components/schemas/DateTimeUTC" }]
+          description: Cavabın formalaşdırıldığı an (UTC).
+        message:
+          type: string
+          description: |
+            Operator və jurnal üçün mətn. **Proqramda bu mətnə görə
+            şaxələnməyin** — `code` sahəsindən istifadə edin.
+        data:
+          type: object
+          nullable: true
+          description: |
+            Uğurda cihazın məlumat bloku (`document_id`, `document_number`,
+            `shift_document_number` və s.).
+
+            Xətada yalnız **FSO** halında doldurulur: bank kartı çəkilib, fiskal
+            addım uğursuz olub — `rrn` və `uuid` qaytarılır ki, bank əməliyyatı
+            geri qaytarıla bilsin.
+
+    ApiCode:
+      type: string
+      description: |
+        v1-in yeganə xəta lüğəti. Şaxələnmə bu dəyərlərə görə aparılır;
+        kodlar sabitdir və heç vaxt dəyişmir.
+
+        Hər kodun hansı halda qayıtdığı müvafiq ünvanın `responses` bölməsində
+        izah olunub.
+      enum:
+        - OK
+        - IDEMPOTENCY_REPLAY
+        - IDEMPOTENCY_KEY_REUSED
+        - AUTH_MISSING_HEADER
+        - AUTH_INVALID_TOKEN
+        - AUTH_TIMESTAMP_EXPIRED
+        - AUTH_INVALID_KEY
+        - METHOD_NOT_ALLOWED
+        - ENDPOINT_NOT_FOUND
+        - DOCUMENT_NOT_FOUND
+        - VERSION_NOT_FOUND
+        - VERSION_SUNSETTED
+        - VALIDATION_EMPTY_BODY
+        - VALIDATION_INVALID_JSON
+        - VALIDATION_REQUIRED_FIELD
+        - VALIDATION_TYPE_MISMATCH
+        - VALIDATION_INVALID_VAT_PERCENT
+        - VALIDATION_INVALID_SUM
+        - VALIDATION_INVALID_DATE_RANGE
+        - VALIDATION_PARENT_NOT_FOUND
+        - VALIDATION_PREPAY_TYPE_MISMATCH
+        - VALIDATION_PREPAY_EXCEEDS_REMAINING
+        - VALIDATION_CREDIT_ITEM_MISMATCH
+        - VALIDATION_CREDIT_PAY_SUM_REQUIRED
+        - VALIDATION_CREDIT_PAY_EXCEEDS_REMAINING
+        - VALIDATION_CASH_BALANCE_LOW
+        - VALIDATION_DUPLICATE_BARCODE
+        - VALIDATION_TOO_MANY_ITEMS
+        - VALIDATION_DOCUMENT_ALREADY_VOIDED
+        - VALIDATION_DOCUMENT_ALREADY_REFUNDED
+        - VALIDATION_REFUND_ITEM_MISMATCH
+        - VALIDATION_REFUND_EXCEEDS_SOLD
+        - CASHIER_NOT_LOGGED_IN
+        - SHIFT_NOT_OPEN
+        - SHIFT_ALREADY_OPEN
+        - SHIFT_EXPIRED
+        - FISCAL_DEVICE_UNREACHABLE
+        - FISCAL_DEVICE_ERROR
+        - FISCAL_DATABASE_ERROR
+        - FISCAL_HID_OPEN_FAILED
+        - FISCAL_PREV_DOC_NUMBER_INVALID
+        - FISCAL_DOC_TIME_BEFORE_PREVIOUS
+        - FISCAL_DOC_TIME_OUT_OF_RANGE
+        - FISCAL_INVALID_DATETIME
+        - FISCAL_INVALID_CURRENCY
+        - FISCAL_INVALID_TOTAL_SUM
+        - FISCAL_CASHIER_NAME_TOO_LONG
+        - FISCAL_INVALID_CHANGE_SUM
+        - FISCAL_INVALID_VAT_AMOUNTS_TOTAL
+        - FISCAL_ITEM_CODE_INVALID_LENGTH
+        - FISCAL_ITEMS_EMPTY
+        - FISCAL_INVALID_ITEMS_SUM
+        - FISCAL_INVALID_ITEM_CODE_TYPE
+        - FISCAL_INVALID_ITEM_SUM
+        - FISCAL_INVALID_VAT_PERCENT
+        - FISCAL_INVALID_ITEM_MARGIN_PRICE
+        - FISCAL_INVALID_ITEM_MARGIN_SUM
+        - FISCAL_TOO_MANY_ITEMS
+        - FISCAL_ILLEGAL_ITEM_NAME
+        - FISCAL_BOTH_MARKING_CODES_USED
+        - FISCAL_MARKING_CODES_QUANTITY_MISMATCH
+        - FISCAL_TOO_MANY_MARKING_CODES
+        - FISCAL_INVALID_RRN_LENGTH
+        - FISCAL_INVALID_RRN_SYMBOLS
+        - FISCAL_RRN_AND_TRANSACTIONS_CONFLICT
+        - FISCAL_TOO_MANY_TRANSACTIONS
+        - FISCAL_DUPLICATE_RRN_IN_TRANSACTIONS
+        - FISCAL_INVALID_PARENT_DOC_LENGTH
+        - FISCAL_INVALID_PARENTS_QUANTITY
+        - FISCAL_INVALID_PARENT_FISCAL_ID
+        - FISCAL_UNSUPPORTED_VAT_PERCENT
+        - FISCAL_PARENT_REMAINING_AMOUNT_SMALL
+        - FISCAL_INVALID_RESIDUE_SUM
+        - FISCAL_INVALID_TOTAL_FOR_CREDITPAY_ITEMS
+        - FISCAL_INVALID_ITEM_CREDITPAY_SUM
+        - FISCAL_ITEM_CREDITPAY_SUM_MANDATORY
+        - FISCAL_ITEM_CREDITPAY_SUM_FORBIDDEN
+        - FISCAL_CREDIT_PAYMENT_ALREADY_COMPLETED
+        - FISCAL_CREDIT_RESIDUE_NOT_SMALLER
+        - FISCAL_CREDIT_PAYMENT_NUMBER_NOT_SEQUENTIAL
+        - FISCAL_CREDIT_SUM_RESIDUE_MISMATCH
+        - FISCAL_CREDIT_CONTRACT_NUMBER_MISMATCH
+        - FISCAL_PARENT_NOT_CREDIT_SALE
+        - FISCAL_CREDIT_PAYMENT_CONTRACT_MISMATCH
+        - FISCAL_CREDIT_INITIAL_RESIDUE_MISMATCH
+        - FISCAL_CREDIT_PAYMENT_NUMBER_NOT_ONE
+        - FISCAL_CREDIT_PAYMENT_ITEM_MISMATCH
+        - FISCAL_DATE_TO_BEFORE_FROM
+        - FISCAL_DATE_TO_IN_FUTURE
+        - BANK_TERMINAL_UNAVAILABLE
+        - BANK_PAY_FAILED
+        - BANK_REFUND_FAILED
+        - BANK_REVERSE_FAILED
+        - RATE_LIMIT_EXCEEDED
+        - INTERNAL_ERROR
+
+    PrepayType:
+      type: string
+      description: |
+        Avansın növü — sonrakı satışın nə ilə məhdudlaşdığını müəyyən edir:
+
+        * `COMMODITY` – Konkret mala görə avans. Sonrakı `POST /sales` yalnız
+          bu çekdəki malları və yalnız qalan miqdar həddində sata bilər.
+        * `GIFT` – Hədiyyə kartı. Məbləğ həddində sərbəst istifadə olunur.
+        * `DEPOSIT` – Təyinatsız pul depoziti. Məbləğ həddində sərbəst.
+      enum: [COMMODITY, GIFT, DEPOSIT]
+      example: "COMMODITY"
+
+    Parents:
+      type: array
+      description: |
+        Avans (beh) sənədinin fiskal identifikatoru — avansla satışda istifadə
+        olunur.
+
+        **Massivdə ən çoxu 1 element ola bilər**: bir satış yalnız bir avans
+        sənədindən silinə bilər. Artıq element göndərilsə cihaz
+        `FISCAL_INVALID_PARENTS_QUANTITY` qaytarır.
+
+        `prepaymentSum > 0` olduqda bu sahə mütləqdir.
+      minItems: 1
+      maxItems: 1
+      items:
+        $ref: '#/components/schemas/FullDocumentId'
+      example: ["7XpJwc7ymNJ123JYnKZ5Sn37mjkVCFtqWPHdHEWjjjmmsyv"]
+
+    DocumentBase:
+      type: object
+      description: Bütün maliyyə sənədlərində olan ümumi sahələr.
+      required: [cashier, currency]
+      properties:
+        cashier:
+          $ref: '#/components/schemas/Cashier'
+        currency:
+          $ref: '#/components/schemas/Currency'
+
+    PaymentBreakdown:
+      type: object
+      description: |
+        Sənədin ödəniş bölgüsü.
+
+        `sum` **indi yığılan** puldur — avans və nisyə ona daxil deyil:
+
+        ```
+        sum = cashSum + cashlessSum + bonusSum
+        Σ itemSum = sum + prepaymentSum + creditSum
+        ```
+
+        Bərabərlik pozularsa cihaz `FISCAL_INVALID_TOTAL_SUM` qaytarır.
+      required: [sum, cashSum, cashlessSum, prepaymentSum, creditSum, bonusSum]
+      properties:
+        sum:
+          $ref: '#/components/schemas/Sum'
+        cashSum:
+          $ref: '#/components/schemas/CashSum'
+        cashlessSum:
+          $ref: '#/components/schemas/CashlessSum'
+        prepaymentSum:
+          $ref: '#/components/schemas/PrepaymentSum'
+        creditSum:
+          $ref: '#/components/schemas/CreditSum'
+        bonusSum:
+          $ref: '#/components/schemas/BonusSum'
+
+    CashTendered:
+      type: object
+      description: |
+        Nağd ödənişin təfərrüatı. **`cashSum` sıfırdan fərqli olduqda hər iki
+        sahə məcburidir**; yalnız kart / avans / nisyə / bonus ilə ödənişdə
+        göndərilmir.
+
+        ```
+        changeSum = incomingSum − cashSum
+        ```
+
+        Bərabərlik pozularsa `FISCAL_INVALID_CHANGE_SUM` qayıdır.
+
+        Geri qaytarma və ləğv sənədlərində bu sahələr **istifadə olunmur** —
+        orada pul müştəriyə verilir, ondan alınmır.
+      properties:
+        incomingSum:
+          $ref: '#/components/schemas/IncomingSum'
+        changeSum:
+          $ref: '#/components/schemas/ChangeSum'
+
+    BankFields:
+      type: object
+      description: |
+        Nağdsız ödənişin bank rekvizitləri. Yalnız `cashlessSum > 0` olduqda
+        göndərilir.
+
+        **`rrn` və `transactions` eyni sorğuda göndərilə bilməz** — bir kartla
+        ödənişdə `rrn`, bir neçə kartla ödənişdə `transactions`.
+
+        `uuid` sorğu gövdəsində **qəbul edilmir**: o, terminalın öz bank
+        modulunun daxili identifikatorudur və yalnız cavabda qaytarılır.
+      properties:
+        rrn:
+          $ref: '#/components/schemas/Rrn'
+        transactions:
+          $ref: '#/components/schemas/Transactions'
+
+    SaleRequest:
+      allOf:
+        - $ref: "#/components/schemas/DocumentBase"
+        - $ref: "#/components/schemas/PaymentBreakdown"
+        - $ref: "#/components/schemas/CashTendered"
+        - $ref: "#/components/schemas/BankFields"
+        - type: object
+          required: [items, vatAmounts]
+          properties:
+            items:
+              type: array
+              minItems: 1
+              items: { $ref: "#/components/schemas/Item" }
+              description: Satılan malların siyahısı.
+            vatAmounts:
+              $ref: "#/components/schemas/VatAmounts"
+            parents:
+              $ref: "#/components/schemas/Parents"
+            creditContract:
+              $ref: "#/components/schemas/CreditContract"
+
+    PrepaymentRequest:
+      allOf:
+        - $ref: "#/components/schemas/DocumentBase"
+        - $ref: "#/components/schemas/PaymentBreakdown"
+        - $ref: "#/components/schemas/CashTendered"
+        - $ref: "#/components/schemas/BankFields"
+        - type: object
+          required: [prepayType, items, vatAmounts]
+          properties:
+            prepayType:
+              $ref: "#/components/schemas/PrepayType"
+            items:
+              type: array
+              minItems: 1
+              items: { $ref: "#/components/schemas/Item" }
+              description: Avansın aid olduğu mallar.
+            vatAmounts:
+              $ref: "#/components/schemas/VatAmounts"
+
+    CreditPaymentRequest:
+      allOf:
+        - $ref: "#/components/schemas/DocumentBase"
+        - $ref: "#/components/schemas/PaymentBreakdown"
+        - $ref: "#/components/schemas/CashTendered"
+        - $ref: "#/components/schemas/BankFields"
+        - type: object
+          required: [parentDocument, paymentNumber, residue, items, vatAmounts]
+          properties:
+            parentDocument:
+              allOf: [{ $ref: "#/components/schemas/FullDocumentId" }]
+              description: Nisyə **satışının** tam fiskal identifikatoru.
+            creditContract:
+              $ref: "#/components/schemas/CreditContract"
+            paymentNumber:
+              type: integer
+              minimum: 1
+              description: |
+                Taksitin sıra nömrəsi — bu nisyə müqaviləsi üzrə neçənci ödənişdir.
+
+                **Dəyər necə hesablanır:**
+                - Birinci taksitdə həmişə **1**.
+                - Hər növbəti taksitdə əvvəlkinin üstünə **+1** (1, 2, 3, 4 …).
+                - Nömrə buraxıla bilməz və təkrarlana bilməz.
+
+                Müştəri proqramı bu dəyəri özü saxlayır və artırır. Cihaz
+                ardıcıllığı yoxlayır: ilk ödəniş 1 deyilsə
+                `FISCAL_CREDIT_PAYMENT_NUMBER_NOT_ONE`, ardıcıl deyilsə
+                `FISCAL_CREDIT_PAYMENT_NUMBER_NOT_SEQUENTIAL` qayıdır.
+              example: 1
+            residue:
+              $ref: "#/components/schemas/Residue"
+            items:
+              type: array
+              minItems: 1
+              items: { $ref: "#/components/schemas/Item" }
+              description: Valideyn nisyə satışındakı mallar.
+            vatAmounts:
+              $ref: "#/components/schemas/VatAmounts"
+
+    VoidRequest:
+      allOf:
+        - $ref: "#/components/schemas/DocumentBase"
+        - $ref: "#/components/schemas/PaymentBreakdown"
+        - $ref: "#/components/schemas/BankFields"
+        - type: object
+          required: [parentDocument]
+          properties:
+            parentDocument:
+              allOf: [{ $ref: "#/components/schemas/FullDocumentId" }]
+              description: Ləğv ediləcək sənədin tam fiskal identifikatoru.
+            vatAmounts:
+              $ref: "#/components/schemas/VatAmounts"
+
+    RefundRequest:
+      allOf:
+        - $ref: "#/components/schemas/DocumentBase"
+        - $ref: "#/components/schemas/PaymentBreakdown"
+        - $ref: "#/components/schemas/BankFields"
+        - type: object
+          required: [parentDocument, items, vatAmounts]
+          properties:
+            refundType:
+              $ref: "#/components/schemas/MoneyBackType"
+            parentDocument:
+              allOf: [{ $ref: "#/components/schemas/FullDocumentId" }]
+              description: Geri qaytarılan sənədin tam fiskal identifikatoru.
+            items:
+              type: array
+              minItems: 1
+              items: { $ref: "#/components/schemas/Item" }
+              description: Geri qaytarılan mallar.
+            vatAmounts:
+              $ref: "#/components/schemas/VatAmounts"
+
+    CorrectionRequest:
+      allOf:
+        - $ref: "#/components/schemas/DocumentBase"
+        - $ref: "#/components/schemas/PaymentBreakdown"
+        - $ref: "#/components/schemas/CashTendered"
+        - type: object
+          required: [firstOperationAtUtc, lastOperationAtUtc, vatAmounts]
+          properties:
+            firstOperationAtUtc:
+              allOf: [{ $ref: "#/components/schemas/DateTimeUTC" }]
+              description: Düzəliş edilən dövrün ilk əməliyyatının vaxtı.
+            lastOperationAtUtc:
+              allOf: [{ $ref: "#/components/schemas/DateTimeUTC" }]
+              description: Düzəliş edilən dövrün son əməliyyatının vaxtı.
+            vatAmounts:
+              $ref: "#/components/schemas/VatAmounts"
+
+    CashRequest:
+      allOf:
+        - $ref: "#/components/schemas/DocumentBase"
+        - type: object
+          required: [sum]
+          properties:
+            sum:
+              allOf: [{ $ref: "#/components/schemas/Sum" }]
+              description: Mədaxil / məxaric məbləği.
+
+    Uuid:
+      type: string
+      readOnly: true
+      description: |
+        Bank əməliyyatının unikal identifikatoru.
+        Bank ödənişi terminal üzərindən icra olunduqda response-da qayıdır.
+        Geri qaytarma (moneyback/rollback) əməliyyatlarında istifadə olunur.
+      example: "test-uuid"
+
+    Rrn:
+      type: string
+      description: |
+        Unikal bank əməliyyatı nömrəsi (Retrieval Reference Number).
+        Uzunluğu 12-dən 16 simvola qədər ola bilər.
+        Terminal daxilindəki bank proqramı ilə ödənişdə avtomatik doldurulur.
+        Bank ödənişi başqa terminal vasitəsilə edilibsə göndərilir
+        (`useTerminalBank: false` olmalıdır).
+      example: "345678987654"
+
+    Cashier:
+      type: string
+      description: "Kassirin adı. Maksimum uzunluq: 64 simvol."
+      example: "Nazim"
+
+    Currency:
+      type: string
+      description: "Valyuta növü. Yalnız `AZN` dəyəri qəbul edilir."
+      example: "AZN"
+
+    CreditContract:
+      type: string
+      description: |
+        Nisyə (kredit) müqaviləsinin nömrəsi.
+
+        **Haradan gəlir:** müştəri ilə bağlanmış nisyə müqaviləsindən — dəyəri
+        satıcı təşkilat özü təyin edir.
+
+        **Qaydalar:**
+        - Yalnız `creditSum > 0` olan satışda göndərilir.
+        - Bu müqavilə üzrə **bütün sonrakı taksitlərdə eyni dəyər** göndərilməlidir;
+          fərqlənərsə `FISCAL_CREDIT_CONTRACT_NUMBER_MISMATCH` qayıdır.
+        - Taksit sənədini satışa bağlayan açar məhz bu nömrədir.
+      example: "CR-2026-0001"
+
+    ParentDocumentId:
+      type: string
+      description: |
+        Geri qaytarma, ləğv və ya kredit ödənişi zamanı istinad edilən əsas sənədin
+        **tam (qısa olmayan)** fiskal identifikatoru. Maksimum uzunluq: 48 simvol.
+      example: "5ytzKqxekKfP97JRRJsXbkv4SpphoAUYF5C6LdXs1NhM"
+
+    DocumentNumber:
+      type: integer
+      description: "Sənədin unikal nömrəsi."
+      example: 125
+
+    ShiftDocumentNumber:
+      type: integer
+      description: "Sənədin cari növbə daxilindəki sıra nömrəsi."
+      example: 1
+
+    ShortDocumentId:
+      type: string
+      description: "Sənədin qısa fiskal identifikatoru."
+      example: "7VBwodAS8GhQ"
+
+    FullDocumentId:
+      type: string
+      description: "Sənədin tam fiskal identifikatoru."
+      example: "7VBwodAS8GhQtTesy164xPh3P9i5MmBTzd2FdPLSQtem"
+
+    MoneyBackType:
+      type: integer
+      description: |
+        Geri qaytarmanın növü:
+        * `0` – Satış (sale)
+        * `6` – İlkin ödəniş (prepay)
+        * `7` – Kredit (creditpay)
+      enum: [0, 6, 7]
+      example: 0
+
+    TransactionType:
+      type: string
+      description: |
+        Bank əməliyyatının (`transactions` massivindəki bir ödəniş elementinin) tipi.
+        Sənəd növünə uyğun göndərilməlidir — yanlış tip `675` xətası qaytarır:
+        * `PURCHASE` – Alış-veriş. **Satış** (`/kas_sale`) sənədində istifadə olunur.
+        * `REVERSE` – Əməliyyatın ləğvi. **Ləğv** (`/kas_rollback`) sənədində istifadə olunur.
+          `rrn` sahəsində **orijinal ödənişin RRN-i** göstərilməlidir.
+          Məbləğ orijinal ödənişin məbləğinə bərabər və ya ondan kiçik ola bilər.
+          Bir ödəniş üçün yalnız **bir** ləğv əməliyyatı mövcud ola bilər və
+          ləğv yalnız həmin gün (bank günü bağlanana qədər) mümkündür.
+        * `REFUND` – Geri ödəniş. **Geri qaytarma** (`/kas_moneyback`) sənədində istifadə olunur.
+          Refund əməliyyatının **öz RRN-i** olur (geri ödəməni edən bank terminalının
+          çekindən götürülür) — orijinal ödənişə istinad daşımır.
+      enum: [PURCHASE, REFUND, REVERSE]
+      example: "PURCHASE"
+
+    Transaction:
+      type: object
+      description: |
+        Bir nağdsız (kart) ödəniş elementi — `transactions` massivindəki bir obyekt.
+
+        **Dəyərlər haradan götürülür:**
+        - `rrn` – həmin ödənişi icra etmiş bank terminalının çekindəki (slip)
+          RRN nömrəsi. Uzunluq: 12–16 simvol.
+        - `amount` – məhz **bu kartdan** çəkilən məbləğ (AZN). Boş göndərilə bilməz
+          (xəta `672`). Bütün elementlərin cəmi `cashlessSum`-a bərabər olmalıdır.
+        - `approvalCode` – bank çekindəki təsdiq (approval/auth) kodu. Opsionaldır.
+          Uzunluq: 6 simvola qədər. v1 camelCase istifadə edir; terminal cihaza
+          göndərərkən adı özü `approval_code`-a çevirir.
+        - `type` – sənəd növünə uyğun tip (bax: `TransactionType`). Opsionaldır,
+          lakin göndərilməsi tövsiyə olunur.
+      required:
+        - rrn
+        - amount
+      properties:
+        rrn:
+          allOf:
+            - $ref: '#/components/schemas/Rrn'
+          description: |
+            Bu ödəniş elementinin unikal bank əməliyyatı nömrəsi (12–16 simvol).
+            Satışda (`PURCHASE`) və geri qaytarmada (`REFUND`) — bank çekindəki RRN;
+            ləğvdə (`REVERSE`) — **orijinal ödənişin** RRN-i.
+            Massiv daxilində təkrarlana bilməz (xəta `670`).
+        amount:
+          type: number
+          format: double
+          description: "Bu ödəniş elementinin məbləği (AZN). Mütləqdir — boş olarsa `672` xətası qayıdır."
+          example: 80.00
+        approvalCode:
+          type: string
+          description: "Bank təsdiq kodu (approval/auth code) — bank çekindən götürülür. Opsionaldır."
+          example: "78a456"
+        type:
+          $ref: '#/components/schemas/TransactionType'
+      example:
+        rrn: "3240DC03432A"
+        approvalCode: "78a456"
+        amount: 80.00
+        type: "PURCHASE"
+
+    Transactions:
+      type: array
+      description: |
+        Nağdsız ödəniş elementlərinin massivi — bank ödənişi **birdən çox kartla**
+        (hissə-hissə) edildikdə istifadə olunur.
+
+        **🔴 ƏN VACİB QAYDA: `rrn` və `transactions` birlikdə göndərilə BİLMƏZ!**
+        - Ödəniş **1 kartla** edilibsə → yalnız `rrn` göndərilir.
+        - Ödəniş **1-dən çox kartla** edilibsə → `rrn` göndərilmir, onun yerinə
+          `transactions` massivi göndərilir.
+        - Hər ikisi birlikdə göndərilərsə → xəta `668`.
+
+        **✅ Doğrulama qaydaları:**
+        1. Maksimum **5** əməliyyat dəstəklənir → çox olarsa xəta `669`.
+        2. Elementlərin `rrn` dəyərləri unikal olmalıdır → təkrarlanarsa xəta `670`.
+        3. `sum(transactions[].amount)` = `cashlessSum` olmalıdır → fərqlənərsə xəta `671`.
+        4. Hər elementdə `amount` mütləqdir → boş olarsa xəta `672`.
+        5. Yalnız `cashlessSum > 0` olduqda göndərilə bilər → əks halda xəta `673`.
+        6. `type` sənəd növünə uyğun olmalıdır → yanlış olarsa xəta `675`.
+      minItems: 1
+      maxItems: 5
+      items:
+        $ref: '#/components/schemas/Transaction'
+      example:
+        - rrn: "3240DC03432A"
+          approvalCode: "78a456"
+          amount: 80.00
+          type: "PURCHASE"
+        - rrn: "4230CD02343B"
+          amount: 20.00
+          type: "PURCHASE"
+
+    DateTimeUTC:
+      type: string
+      format: date-time
+      description: "Tarix və vaxt (UTC formatında). Nümunə: `2022-05-17T10:17:52Z`"
+      example: "2022-05-17T10:17:52Z"
+
+    # ----------------------------------------------------------------
+    # Ödəniş məbləği sahələri
+    # ----------------------------------------------------------------
+
+    Sum:
+      type: number
+      format: double
+      description: |
+        Bu sənəd üzrə **indi yığılan** məbləğ.
+
+        **Hesablanma qaydası:**
+        ```
+        sum = cashSum + cashlessSum + bonusSum
+        ```
+
+        Avans (`prepaymentSum`) və nisyə (`creditSum`) bu cəmə **daxil deyil** —
+        onlar indi ödənilmir. Malların ümumi dəyəri ilə əlaqə:
+        ```
+        Σ itemSum = sum + prepaymentSum + creditSum
+        ```
+
+        Nümunə: 30 ₼-lıq mal 10 ₼ nağd + 20 ₼ nisyə ilə satılırsa →
+        `sum = 10`, `cashSum = 10`, `creditSum = 20`, `Σ itemSum = 30`.
+
+        ƏDV də bu dəyər üzərindən qruplaşdırılır: `Σ vatAmounts[].vatSum = sum`.
+
+        Bərabərlik pozularsa `FISCAL_INVALID_TOTAL_SUM` qayıdır.
+      example: 115.00
+
+    CashSum:
+      type: number
+      format: double
+      description: "Nağd pul ilə ödənilən məbləğ."
+      example: 15.00
+
+    CashlessSum:
+      type: number
+      format: double
+      description: |
+        Nağdsız (kart) ilə ödənilən məbləğ.
+        Müştərinin kassasında bank proqramı mövcud olduqda və bankla ödəniş
+        icazəsi verildikdə, bu sahə 0-dan böyük olarsa bank proqramı avtomatik açılır.
+      example: 100.00
+
+    PrepaymentSum:
+      type: number
+      format: double
+      description: |
+        Avans (beh) çekindən silinən məbləğ.
+
+        **Haradan gəlir:** əvvəllər `POST /prepayments` ilə yaradılmış avans
+        çekinin qalığından. Həmin çekin tam fiskal ID-si `parents` massivində
+        göstərilir.
+
+        **Qaydalar:**
+        - `> 0` olduqda `parents` sahəsi **mütləqdir**.
+        - `sum` cəminə **daxil deyil** — bu pul indi ödənilmir, əvvəllər ödənilib.
+        - Avansda qalan məbləğdən böyük ola bilməz →
+          `FISCAL_PARENT_REMAINING_AMOUNT_SMALL`.
+        - `creditSum > 0` ilə **eyni sənəddə göndərilə bilməz** — bir satış ya
+          avansdan silinir, ya nisyəyə qalır.
+      example: 0.00
+
+    CreditSum:
+      type: number
+      format: double
+      description: |
+        Nisyəyə (kreditə) qalan məbləğ — müştərinin **indi ödəmədiyi**, sonradan
+        taksitlərlə ödəyəcəyi hissə.
+
+        **Hesablanma qaydası:**
+        ```
+        creditSum = Σ itemSum − sum
+        ```
+        yəni malların ümumi dəyərindən indi yığılan pul çıxılır.
+
+        **Qaydalar:**
+        - `> 0` olduqda `creditContract` **mütləqdir**.
+        - `> 0` olan **çoxsətirli** sənəddə hər sətirdə `itemCreditpaySum`
+          **mütləqdir** → yoxdursa `FISCAL_ITEM_CREDITPAY_SUM_MANDATORY`.
+        - `sum` cəminə **daxil deyil**.
+        - `prepaymentSum > 0` ilə **eyni sənəddə göndərilə bilməz**.
+        - Sonrakı taksitlər `POST /credit-payments` ilə aparılır; ilk taksitin
+          `sum + residue` dəyəri bu məbləğə bərabər olmalıdır.
+      example: 0.00
+
+    BonusSum:
+      type: number
+      format: double
+      description: "Bonusla ödənilən məbləğ."
+      example: 0.00
+
+    IncomingSum:
+      type: number
+      format: double
+      description: "Müştərinin nağd olaraq verdiyi məbləğ. `cashSum` 0-dan böyükdürsə mütləqdir."
+      example: 120.00
+
+    ChangeSum:
+      type: number
+      format: double
+      description: |
+        Müştəriyə nağd qaytarılan məbləğ (`incomingSum` - `cashSum`).
+        `cashSum` 0-dan böyükdürsə mütləqdir.
+      example: 5.00
+
+    Residue:
+      type: number
+      format: double
+      description: |
+        Bu taksitdən **sonra** qalan borc. `0` — nisyə tam ödənilib.
+
+        **Hesablanma qaydası:**
+        ```
+        residue = əvvəlki residue − sum
+        ```
+        Birinci taksitdə "əvvəlki residue" nisyə satışının `creditSum` dəyəridir.
+
+        Cihaz bərabərliyi yoxlayır: `sum + residue = əvvəlki residue`
+        (pozularsa `FISCAL_CREDIT_SUM_RESIDUE_MISMATCH`) və hər taksitdə
+        `residue` əvvəlkindən **kiçik** olmalıdır
+        (`FISCAL_CREDIT_RESIDUE_NOT_SMALLER`).
+
+        Nümunə: `creditSum = 195` → 1-ci taksit `sum = 25`, `residue = 170`
+        → 2-ci taksit `sum = 70`, `residue = 100`.
+      example: 180.0
+
+    # ----------------------------------------------------------------
+    # Məhsul (Item) sahələri
+    # ----------------------------------------------------------------
+
+    ItemCodeType:
+      type: integer
+      description: |
+        Məhsul kodunun tipi — `itemCode` sahəsindəki dəyərin necə başa düşüləcəyini müəyyən edir:
+        * `0` – Sadə mətn (istənilən dəyər ola bilər)
+        * `1` – EAN8 barkodu
+        * `2` – EAN13 barkodu
+        * `3` – Xidmət kodu (məsələn, çaevı)
+      enum: [0, 1, 2, 3]
+      example: 1
+
+    ItemQuantityType:
+      type: integer
+      description: |
+        Məhsul miqdarının ölçü vahidi:
+        * `0` – Ədəd (və ya minlik hissəsi)
+        * `1` – Kiloqram (və ya qram)
+        * `2` – Litr (və ya millilitr)
+        * `3` – Metr (və ya millimetr)
+        * `4` – Kvadrat metr (və ya minlik hissəsi)
+        * `5` – Kub metr (və ya minlik hissəsi)
+      enum: [0, 1, 2, 3, 4, 5]
+      example: 0
+
+    ItemQuantity:
+      type: number
+      format: float
+      description: |
+        Məhsulun miqdarı. Protokolda onluqdan sonra 3 rəqəm dəqiqliyi olan yeganə sahədir.
+        Digər bütün sahələrdə maksimum 2 onluq dəqiqlik istifadə olunur.
+        Maksimum: `99.999`, Minimum: `0.001`
+      example: 3.000
+
+    ItemPrice:
+      type: number
+      format: double
+      description: "Məhsulun bir vahidinin satış qiyməti (endirimlər tətbiq edilmiş halda)."
+      example: 5.00
+
+    ItemDiscountPrice:
+      type: number
+      format: double
+      description: "Məhsulun bir vahidinə tətbiq edilmiş endirim məbləği (AZN ilə)."
+      example: 0.00
+
+    ItemSum:
+      type: number
+      format: double
+      description: |
+        Məhsul üzrə cəm məbləğ (`itemPrice` × `itemQuantity`).
+        Bütün endirimlər bu dəyərə tətbiq edilmiş olmalıdır.
+      example: 15.00
+
+    ItemVatPercent:
+      type: number
+      format: float
+      description: |
+        Məhsula tətbiq edilən ƏDV faizi. Mümkün dəyərlər: `0`, `2`, `8`, `18`.
+        Əgər məhsul vergiyə cəlb edilmirsə bu sahə göndərilməyə bilər.
+      enum: [0.0, 2.0, 8.0, 18.0]
+      example: 18.0
+
+    ItemName:
+      type: string
+      description: |
+        Məhsulun UTF-8 formatında adı. Maksimum simvol sayı: **255**
+        (bəzi simvollar 2 bayt tutduğu üçün bu təxminən 128 kiril simvoluna bərabərdir).
+
+        İcazə verilən simvollar:
+        `\t\n\r\"'#$%&@()[]{}|+-*/<=>.,:;?!^_~«»§©®°±×÷№†‡┘┐┌└┼─├┤┴┬│0123456789`
+        `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz`
+        `ÇƏĞIİÖŞÜçəğıİöşüҒӘЈҜӨҮҺҸғәјҝөүһҹЎў` və s.
+      example: "Qovurulmuş Fıstıq 100 qram"
+
+    ItemCode:
+      type: string
+      description: "Məhsulun kodu. `itemCodeType` sahəsinə uyğun olaraq şərh edilir. Maksimum uzunluq: 32 simvol."
+      example: "1564854651"
+
+    ItemMarkingCode:
+      type: string
+      description: |
+        Aksizli malın **bir ədəd** üçün istifadə olunan qlobal marketinq kodu
+        (malın üzərindəki matrix barkod skan edilərək götürülür).
+        `itemMarkingCodes` massivi ilə eyni vaxtda istifadə edilə bilməz.
+        Maksimum uzunluq: 64 simvol.
+      example: "2020327"
+
+    ItemMarkingCodes:
+      type: array
+      description: |
+        Aksizli malın sayı **birdən çox** olduqda istifadə olunan qlobal marketinq kodları massivi.
+        Massivin ölçüsü `itemQuantity`-yə bərabər olmalıdır, lakin **50-dən çox ola bilməz**.
+        `itemMarkingCode` ilə eyni vaxtda istifadə edilə bilməz.
+      items:
+        type: string
+        maxLength: 64
+      example: ["2020327", "2020328", "2020329"]
+
+    ItemMarginPrice:
+      type: number
+      format: double
+      description: |
+        Satış və alış qiyməti arasındakı fərq (bir vahid üçün).
+        Yalnız mənfəət vergisi tətbiq olunan mallar üçün istifadə edilir (kənd təsərrüfatı malları).
+      example: 0.5
+
+    ItemMarginSum:
+      type: number
+      format: double
+      description: |
+        Ümumi marja məbləği (`itemMarginPrice` × `itemQuantity`).
+        `itemSum` dəyərindən böyük ola bilməz.
+        Yalnız kənd təsərrüfatı mallarında istifadə edilir.
+      example: 1.25
+
+    ItemPurchasePrice:
+      type: number
+      format: double
+      description: |
+        Məhsulun bir vahidinin alış qiyməti (maya dəyəri).
+        Yalnız mənfəət vergisi (kənd təsərrüfatı malları) tətbiq olunan hallarda istifadə edilir.
+        Bu dəyər `itemPrice`-dən kiçik və ya bərabər olmalıdır.
+      example: 4.50
+
+    ItemPurchaseSum:
+      type: number
+      format: double
+      description: |
+        Məhsulun ümumi alış məbləği (`itemPurchasePrice` × `itemQuantity`).
+        Yalnız mənfəət vergisi (kənd təsərrüfatı malları) tətbiq olunan hallarda istifadə edilir.
+        ƏDV hesabatlarında bu məbləğ 0% dərəcəsi ilə vergi qrupuna əlavə edilir;
+        qazanc hissəsi (`itemSum` - `itemPurchaseSum`) isə 18% dərəcəsi ilə vergiləndirilir.
+      example: 4.50
+
+    ItemCreditpaySum:
+      type: number
+      format: double
+      description: |
+        Bu sətir üçün müştərinin **indi ödədiyi** məbləğ — ilkin ödənişin həmin
+        sətrə düşən payı. Nisyəyə qalan hissə **deyil**.
+
+        **Hesablanma qaydası:** ilkin ödənişi sətirlər arasında müştəri proqramı
+        özü bölür; terminal yalnız cəmi yoxlayır:
+        ```
+        Σ itemCreditpaySum = sum
+        ```
+
+        Nümunə: 125 ₼ və 100 ₼-lıq iki mal, ilkin ödəniş 30 ₼ → məsələn
+        `25` və `5` (cəmi 30). `15`/`15` bölgüsü də qanunidir — cəm düz olsun.
+
+        **Qaydalar:**
+        - `itemSum` dəyərindən böyük ola bilməz → `FISCAL_INVALID_ITEM_CREDITPAY_SUM`.
+        - `creditSum > 0` olan çoxsətirli sənəddə **hər sətirdə** mütləqdir;
+          dəyər `0` ola bilər (sətir tam nisyəyə gedirsə), lakin sahə buraxıla bilməz.
+        - Təksətirli sənəddə buraxıla bilər — onda `sum` özü ödənişdir.
+        - `creditSum = 0` olan sənəddə göndərilməsi **qadağandır** →
+          `FISCAL_ITEM_CREDITPAY_SUM_FORBIDDEN`.
+      example: 10.0
+
+    Item:
+      type: object
+      description: |
+        Məhsul obyekti.
+
+        **⛔ Məhdudiyyətlər:**
+        - Kənd təsərrüfatı malı (`itemMarginPrice` və `itemMarginSum` olan mallar)
+          **nə kredit (`creditSum > 0`), nə də avans (`prepaymentSum > 0`) ilə satıla bilməz!**
+          Yalnız nağd (`cashSum`) və ya nağdsız (`cashlessSum`) və bonus ödənişlə satılmalıdır.
+      required:
+        - itemName
+        - itemCodeType
+        - itemCode
+        - itemQuantity
+        - itemPrice
+        - itemSum
+        - itemVatPercent
+      properties:
+        itemName:
+          $ref: '#/components/schemas/ItemName'
+        itemCodeType:
+          $ref: '#/components/schemas/ItemCodeType'
+        itemCode:
+          $ref: '#/components/schemas/ItemCode'
+        itemMarkingCode:
+          $ref: '#/components/schemas/ItemMarkingCode'
+        itemMarkingCodes:
+          $ref: '#/components/schemas/ItemMarkingCodes'
+        itemQuantityType:
+          $ref: '#/components/schemas/ItemQuantityType'
+        itemQuantity:
+          $ref: '#/components/schemas/ItemQuantity'
+        itemPrice:
+          $ref: '#/components/schemas/ItemPrice'
+        itemDiscountPrice:
+          $ref: '#/components/schemas/ItemDiscountPrice'
+        itemSum:
+          $ref: '#/components/schemas/ItemSum'
+        itemVatPercent:
+          $ref: '#/components/schemas/ItemVatPercent'
+        itemMarginPrice:
+          $ref: '#/components/schemas/ItemMarginPrice'
+        itemMarginSum:
+          $ref: '#/components/schemas/ItemMarginSum'
+        itemCreditpaySum:
+          $ref: '#/components/schemas/ItemCreditpaySum'
+
+    # ----------------------------------------------------------------
+    # ƏDV (VAT) strukturu
+    # ----------------------------------------------------------------
+
+    VatAmount:
+      type: object
+      description: |
+        ƏDV məbləği obyekti. Bir vergi dərəcəsinə aid toplam məbləğ və faizi bildirir.
+      properties:
+        vatSum:
+          type: number
+          format: double
+          description: |
+            Bu vergi dərəcəsinə aid olan ümumi məbləğ.
+
+            **Hesablanma qaydası:**
+            - **Standart mallar:** Eyni faiz dərəcəli malların `itemSum` dəyərlərinin cəmi.
+            - **Kənd təsərrüfatı malları (`itemMarginPrice` olanlar):**
+              - `itemPurchaseSum` məbləği → 0% qrupunun `vatSum`una əlavə edilir.
+              - `itemMarginSum` (`itemSum` - `itemPurchaseSum`) → 18% qrupunun `vatSum`una əlavə edilir.
+
+            **Array ölçüsü = 1 isə:** `vatSum` = sənədin ümumi məbləği (`sum`)
+            **Array ölçüsü = 2 isə:** `vatSum[0]` + `vatSum[1]` = `sum`
+          example: 115.0
+        vatPercent:
+          type: number
+          format: float
+          description: |
+            Vergi faiz dərəcəsi. Mümkün dəyərlər: `2`, `8`, `18`.
+            **0% dərəcəsi üçün bu sahə göndərilmir (null olur).**
+          enum: [2.0, 8.0, 18.0]
+          example: 18.0
+      example:
+        vatSum: 115.0
+        vatPercent: 18.0
+
+    VatAmounts:
+      type: array
+      description: |
+        Sənəddəki bütün ƏDV məbləğlərinin qruplaşdırılmış siyahısı.
+
+        **🔴 ƏN VACİB QAYDA: Array ölçüsü yalnız 1 və ya 2 ola bilər!**
+
+        **✅ Array ölçüsü = 1 (tək obyekt):**
+        - Bütün məhsullar eyni dərəcədədir (hamısı 18% **və ya** hamısı 8% **və ya** hamısı 2% **və ya** hamısı 0%)
+        - Bu halda `vatSum` = ümumi satış məbləğinə (`sum`) bərabərdir.
+        - Nümunələr:
+          - `[{"vatSum": 250, "vatPercent": 18}]`
+          - `[{"vatSum": 120}]` *(0% — vatPercent göndərilmir)*
+
+        **✅ Array ölçüsü = 2 (iki obyekt) — YALNIZ 18% + 0% kombinasiyası:**
+        - Sadə 18% məhsul + vergisiz (0%) məhsul
+        - Kənd təsərrüfatı malı (alış 0%, qazanc 18%)
+        - Kənd təsərrüfatı + sadə 18% məhsul kombinasiyası
+
+        **⛔ QADAĞAN EDİLƏN KOMBİNASİYALAR:**
+        - 18% + 8%, 8% + 2%, 8% + 0% — **qadağandır!**
+        - 3 və ya daha çox obyekt — **qadağandır!**
+
+        **✅ Doğrulama qaydaları:**
+        1. `sum(vatAmounts[].vatSum)` = sənədin ümumi məbləği (`sum`)
+        2. Array ölçüsü = 2 isə, mütləq 18% və 0% dərəcələri olmalıdır
+        3. 0% dərəcəsi üçün `vatPercent` sahəsi **göndərilmir**
+      items:
+        $ref: '#/components/schemas/VatAmount'
+
+    # ----------------------------------------------------------------
+    # Hesabat (X/Z Report) strukturu
+    # ----------------------------------------------------------------
+
+  responses:
+
+    DocumentCreated:
+      description: |
+        Sənəd rəsmiləşdirildi.
+
+        `data` blokunda cihazın cavabı qaytarılır: `document_id` (tam fiskal
+        identifikator), `document_number`, `shift_document_number`, və bank
+        ödənişi olduqda `rrn` / `uuid`.
+      headers:
+        X-Api-Version:
+          schema: { type: string }
+          description: "Həmişə `v1`."
+        X-Idempotent-Replay:
+          schema: { type: boolean }
+          description: |
+            `true` — bu cavab **yeni sənəd deyil**: eyni `X-Request-Id` ilə
+            əvvəllər yaradılmış sənədin təkrar oxunuşudur.
+      content:
+        application/json; charset=UTF-8:
+          schema: { $ref: "#/components/schemas/Envelope" }
+
+    RateLimited:
+      description: |
+        Sorğu limiti aşılıb.
+
+        v1 ünvanlarına **hər IP üçün 60 saniyədə maksimum 120 sorğu** icazə
+        verilir (davamlı olaraq saniyədə 2 sorğu). Limit **imza yoxlanışından
+        əvvəl** tətbiq olunur, ona görə həddi aşan sorğu cihaza ümumiyyətlə
+        çatmır və heç bir sənəd yaranmır.
+
+        Normal kassa işi bu həddin çox aşağısındadır; həddin aşılması adətən
+        dövrə düşmüş sorğu döngəsini bildirir.
+
+        `GET /api/health` və `GET /api/versions` limitə düşmür.
+
+        | Kod | Səbəb |
+        |---|---|
+        | `RATE_LIMIT_EXCEEDED` | Bu IP-dən 60 saniyədə 120-dən çox sorğu göndərilib |
+      content:
+        application/json; charset=UTF-8:
+          schema: { $ref: "#/components/schemas/Envelope" }
+
+    AuthError:
+      description: |
+        Avtorizasiya imzası qəbul edilmədi.
+
+        | Kod | Səbəb |
+        |---|---|
+        | `AUTH_MISSING_HEADER` | Üç imza headerindən biri yoxdur və ya boşdur |
+        | `AUTH_INVALID_TOKEN` | İmza uyğun gəlmir — çox vaxt `key` fərqlidir və ya düstur səhv tətbiq olunub |
+        | `AUTH_TIMESTAMP_EXPIRED` | Terminal və göndərən arasındakı saat fərqi 50 saniyəni aşır |
+        | `AUTH_INVALID_KEY` | Terminalda HMAC açarı konfiqurasiya olunmayıb |
+      content:
+        application/json; charset=UTF-8:
+          schema: { $ref: "#/components/schemas/Envelope" }
+
+    CashierError:
+      description: |
+        | Kod | Səbəb |
+        |---|---|
+        | `CASHIER_NOT_LOGGED_IN` | Terminalda kassir daxil olmayıb — yazma əməliyyatları bloklanır |
+      content:
+        application/json; charset=UTF-8:
+          schema: { $ref: "#/components/schemas/Envelope" }
+
+    ShiftError:
+      description: |
+        | Kod | Səbəb |
+        |---|---|
+        | `SHIFT_NOT_OPEN` | Növbə açıq deyil — əvvəlcə `POST /shift/open` |
+        | `SHIFT_ALREADY_OPEN` | Növbə artıq açıqdır |
+        | `SHIFT_EXPIRED` | Növbə 24 saatdan çox açıqdır və bağlanmalıdır |
+        | `IDEMPOTENCY_KEY_REUSED` | `X-Request-Id` başqa sorğu üçün istifadə olunub — yeni açar göndərin |
+      content:
+        application/json; charset=UTF-8:
+          schema: { $ref: "#/components/schemas/Envelope" }
+
+    BankError:
+      description: |
+        Bank ödənişi baş tutmadı.
+
+        | Kod | Səbəb |
+        |---|---|
+        | `BANK_TERMINAL_UNAVAILABLE` | Bank terminalı əlçatmazdır və ya cavab vermir |
+        | `BANK_PAY_FAILED` | Kart rədd edildi (vəsait çatışmazlığı, limit, bloklanmış kart və s.) |
+        | `BANK_REFUND_FAILED` | Bank geri ödənişi rədd etdi |
+        | `BANK_REVERSE_FAILED` | Bank ləğvi rədd etdi — çox vaxt bank günü bağlandığı üçün |
+
+        **FSO halı:** kart uğurla çəkilib, lakin fiskal addım uğursuz olubsa,
+        `data` blokunda `rrn` və `uuid` qaytarılır. Müştəri proqramı bu
+        dəyərlərlə bank əməliyyatını geri qaytarmalıdır — əks halda müştərinin
+        pulu çəkilmiş, çeki isə verilməmiş olur.
+      content:
+        application/json; charset=UTF-8:
+          schema: { $ref: "#/components/schemas/Envelope" }
+
+    DeviceUnreachable:
+      description: |
+        | Kod | Səbəb |
+        |---|---|
+        | `FISCAL_DEVICE_UNREACHABLE` | Fiskal modul cavab vermir — USB bağlantısı və ya sürücü problemi |
+        | `FISCAL_HID_OPEN_FAILED` | Cihazın aparat interfeysi açıla bilmədi |
+        | `FISCAL_DATABASE_ERROR` | Cihazın daxili verilənlər bazası xətası |
+        | `INTERNAL_ERROR` | Gözlənilməz daxili xəta |
+      content:
+        application/json; charset=UTF-8:
+          schema: { $ref: "#/components/schemas/Envelope" }

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<title>Kassa Pro — vizit kart</title>
+<style>
+  body{margin:0;background:#F7F5F0;font-family:Manrope,system-ui,sans-serif;color:#1A1F2B;padding:36px 48px 80px}
+  h2{font-size:14px;margin:0 0 14px;border-bottom:2px solid #1A1F2B;padding-bottom:8px}
+  section{margin-bottom:40px}
+  .row{display:flex;gap:28px;flex-wrap:wrap}
+  .card{width:338px;height:210px;border-radius:14px;position:relative;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+  .lbl{font-size:11.5px;color:#646D79;margin:10px 0 0;text-align:center}
+  .navy{background:linear-gradient(145deg,#161B26,#1E2635)}
+  .front{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+  .front img{width:64px;height:64px;border-radius:14px}
+  .front b{color:#fff;font-size:21px;font-weight:800;letter-spacing:.5px}
+  .front b span{color:#E6B94D}
+  .front small{color:#8D96A3;font-size:10px;letter-spacing:1.5px}
+  .back1{display:flex;align-items:center;justify-content:center}
+  .back1 img{width:120px;height:120px;border-radius:26px}
+  .back2{padding:26px}
+  .back2 .wm{position:absolute;right:-18px;bottom:-18px;width:140px;height:140px;opacity:.14}
+  .back2 .name{color:#fff;font-size:16px;font-weight:800;margin:0}
+  .back2 .role{color:#E6B94D;font-size:11px;margin:3px 0 16px}
+  .back2 .line{display:flex;align-items:center;gap:8px;color:#C7CDD6;font-size:11px;margin:7px 0}
+  .back2 .dot{width:5px;height:5px;border-radius:50%;background:#E6B94D}
+</style>
+</head>
+<body>
+
+<section>
+  <h2>Ön üz (hər iki variantda eyni)</h2>
+  <div class="card navy front">
+    <img src="./qm-logo-96.png">
+    <b>KASSA <span>PRO</span></b>
+    <small>POINT OF SALE SYSTEM</small>
+  </div>
+</section>
+
+<section>
+  <h2>Arxa üz — A variantı (tövsiyəm: eyni loqo, təkrar, tutarlı)</h2>
+  <div class="card navy back1">
+    <img src="./qm-logo-96.png">
+  </div>
+  <p class="lbl">Eyni nişan, böyük, tək başına — brend tutarlılığı güclüdür</p>
+</section>
+
+<section>
+  <h2>Arxa üz — B variantı (əlaqə məlumatı + su nişanı kimi terminal ikonu)</h2>
+  <div class="card navy back2" style="position:relative">
+    <img class="wm" src="./img/mockup/icon_receipt.png">
+    <p class="name">Zamin Məmmədov</p>
+    <p class="role">Qurucu · Kassa Pro</p>
+    <div class="line"><span class="dot"></span> +994 XX XXX XX XX</div>
+    <div class="line"><span class="dot"></span> t.me/kassapro</div>
+    <div class="line"><span class="dot"></span> kassapro.az</div>
+  </div>
+  <p class="lbl">Fərqli ikon su nişanı kimi — funksional, amma iki fərqli loqo konsepti qarışır</p>
+</section>
+
+</body>
+</html>
