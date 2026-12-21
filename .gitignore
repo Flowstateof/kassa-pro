@@ -2,7 +2,9 @@ data/
 __pycache__/
 *.pyc
 *.db
+*.db.new
 *.db-shm
 *.db-wal
 *.log
 ILK_GIRIS.txt
+catalog/
